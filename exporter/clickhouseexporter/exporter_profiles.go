@@ -83,6 +83,7 @@ func (e *profilesExporter) pushProfilesData(ctx context.Context, pd pprofile.Pro
 
 	dic := pd.Dictionary()
 	stringTable := dic.StringTable()
+	stacks := make(profileStackCache)
 
 	var sampleCount int
 	rps := pd.ResourceProfiles()
@@ -124,7 +125,7 @@ func (e *profilesExporter) pushProfilesData(ctx context.Context, pd pprofile.Pro
 				for s := 0; s < samples.Len(); s++ {
 					sample := samples.At(s)
 
-					frames := resolveStack(dic, sample.StackIndex())
+					frames := stacks.resolve(dic, sample.StackIndex())
 					traceID, spanID := resolveLink(dic, sample.LinkIndex())
 					sampleAttrs, err := pprofile.FromAttributeIndices(dic.AttributeTable(), sample, dic)
 					if err != nil {
@@ -192,6 +193,25 @@ type resolvedStack struct {
 	fileNames        []string
 	lineNumbers      []int32
 	mappingFileNames []string
+}
+
+// profileStackCache belongs to one export request because stack indices are
+// local to its dictionary.
+type profileStackCache map[int32]resolvedStack
+
+// Bound the number of resolved stacks retained by requests with many unique stacks.
+const maxCachedProfileStacks = 1024
+
+func (c profileStackCache) resolve(dic pprofile.ProfilesDictionary, index int32) resolvedStack {
+	if stack, ok := c[index]; ok {
+		return stack
+	}
+
+	stack := resolveStack(dic, index)
+	if len(c) < maxCachedProfileStacks && index >= 0 && int(index) < dic.StackTable().Len() {
+		c[index] = stack
+	}
+	return stack
 }
 
 func resolveStack(dic pprofile.ProfilesDictionary, stackIndex int32) resolvedStack {

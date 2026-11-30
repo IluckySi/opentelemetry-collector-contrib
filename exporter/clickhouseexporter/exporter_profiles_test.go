@@ -85,6 +85,30 @@ func buildTestDictionary(dic pprofile.ProfilesDictionary) {
 	attrTag.Value().SetStr("prod")
 }
 
+func TestProfileStackCache(t *testing.T) {
+	dic := pprofile.NewProfiles().Dictionary()
+	buildTestDictionary(dic)
+	cache := make(profileStackCache)
+
+	first := cache.resolve(dic, 1)
+	require.NotEmpty(t, first.addresses)
+	assert.Equal(t, resolveStack(dic, 1), first)
+	repeated := cache.resolve(dic, 1)
+	require.NotEmpty(t, repeated.addresses)
+	assert.Same(t, &first.addresses[0], &repeated.addresses[0])
+	assert.Equal(t, resolveStack(dic, 0), cache.resolve(dic, 0))
+	assert.Equal(t, resolvedStack{}, cache.resolve(dic, -1))
+	assert.Equal(t, resolvedStack{}, cache.resolve(dic, 999))
+	assert.Len(t, cache, 2)
+
+	otherDictionary := pprofile.NewProfiles().Dictionary()
+	buildTestDictionary(otherDictionary)
+	otherDictionary.LocationTable().At(1).SetAddress(0x3000)
+	otherCache := make(profileStackCache)
+	assert.Equal(t, uint64(0x3000), otherCache.resolve(otherDictionary, 1).addresses[0])
+	assert.Equal(t, uint64(0x1000), cache.resolve(dic, 1).addresses[0])
+}
+
 func TestResolveStackFlattensInlinedFramesLeafFirst(t *testing.T) {
 	profiles := pprofile.NewProfiles()
 	dic := profiles.Dictionary()
